@@ -338,19 +338,35 @@ def create_app(settings: Settings | None = None, llm=None, stt_factory=None, syn
         sig = hmac.new(ticket_secret, body.encode(), hashlib.sha256).hexdigest()[:32]
         return f"{body}.{sig}"
 
-    def take_ticket(ticket: str, visitor: str) -> bool:
+    def take_ticket(ticket: str) -> str | None:
+        """The visitor the ticket was issued to, if it is genuine, unexpired and unused.
+
+        Not tied to the IP that opens the socket: phones often reach the site from a different
+        address per connection (iCloud Private Relay, IPv6 for one request and IPv4 for the next),
+        which refused every phone visitor. The ticket is single use, lives 60 s and is only issued
+        under the daily caps, so the binding added little.
+        """
         try:
             exp, nonce, owner, sig = ticket.split(".")
             good = hmac.new(ticket_secret, f"{exp}.{nonce}.{owner}".encode(), hashlib.sha256).hexdigest()[:32]
             now = time.time()
-            if not hmac.compare_digest(sig, good) or int(exp) < now or owner != visitor or nonce in used_tickets:
-                return False
+            if not hmac.compare_digest(sig, good) or int(exp) < now or nonce in used_tickets:
+                return None
         except ValueError:
-            return False
+            return None
         for key in [k for k, at in used_tickets.items() if at < now - 120]:
             used_tickets.pop(key, None)
         used_tickets[nonce] = now
-        return True
+        return owner
+
+    def over_limit(visitor: str) -> str | None:
+        """Why this visitor cannot start another conversation today, or None."""
+        mine, total = store.talk_counts(time.strftime("%Y-%m-%d", time.gmtime()), visitor)
+        if mine >= settings.talk_per_ip_day:
+            return f"That's the limit of {settings.talk_per_ip_day} conversations for today. The contact page reaches Soma directly."
+        if total >= settings.talk_per_day:
+            return "Soma's AI has reached today's limit. Please try again tomorrow, or use the contact page."
+        return None
 
     @app.post("/talk/ticket")
     async def talk_ticket(request: Request):
@@ -361,20 +377,21 @@ def create_app(settings: Settings | None = None, llm=None, stt_factory=None, syn
         if talk_busy():
             return JSONResponse({"ok": False, "error": "Soma's AI is talking with someone else right now. Please try again in a few minutes."}, status_code=429)
         visitor = visitor_of(request.headers)
-        day = time.strftime("%Y-%m-%d", time.gmtime())
-        mine, total = store.talk_counts(day, visitor)
-        if mine >= settings.talk_per_ip_day:
-            return JSONResponse({"ok": False, "error": f"That's the limit of {settings.talk_per_ip_day} conversations for today. The contact page reaches Soma directly."}, status_code=429)
-        if total >= settings.talk_per_day:
-            return JSONResponse({"ok": False, "error": "Soma's AI has reached today's limit. Please try again tomorrow, or use the contact page."}, status_code=429)
-        store.record_talk_ticket(day, visitor)
+        reason = over_limit(visitor)
+        if reason:
+            return JSONResponse({"ok": False, "error": reason}, status_code=429)
+        mine, _ = store.talk_counts(time.strftime("%Y-%m-%d", time.gmtime()), visitor)
         return {"ok": True, "ticket": make_ticket(visitor), "left_today": settings.talk_per_ip_day - mine - 1}
 
     @app.websocket("/talk/public")
     async def talk_public_ws(websocket: WebSocket, ticket: str = ""):
-        if not settings.talk_public or not origin_ok(websocket.headers) or not take_ticket(ticket, visitor_of(websocket.headers)):
+        owner = take_ticket(ticket) if settings.talk_public and origin_ok(websocket.headers) else None
+        if owner is None or over_limit(owner):
             await websocket.close(code=4403)
             return
+        if not talk_busy():
+            # Counted when a conversation actually starts, so a failed connection never uses up a try.
+            store.record_talk_ticket(time.strftime("%Y-%m-%d", time.gmtime()), owner)
         await run_talk(websocket, "pub-")
 
     @app.websocket("/talk")

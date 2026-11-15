@@ -139,7 +139,7 @@ class Store:
         return [dict(r) for r in rows]
 
     def talk_counts(self, day: str, visitor: str) -> tuple[int, int]:
-        """(tickets issued to this visitor today, tickets issued to everyone today)."""
+        """(conversations this visitor started today, conversations started by everyone today)."""
         with self._conn() as conn:
             mine = conn.execute("SELECT COUNT(*) FROM talk_tickets WHERE day = ? AND visitor = ?", (day, visitor)).fetchone()[0]
             total = conn.execute("SELECT COUNT(*) FROM talk_tickets WHERE day = ?", (day,)).fetchone()[0]

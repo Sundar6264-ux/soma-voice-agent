@@ -319,30 +319,52 @@ class PublicTalkTests(unittest.TestCase):
         r = client.post("/talk/ticket", headers={"origin": "https://evil.example", "cf-connecting-ip": "1.2.3.4"})
         self.assertEqual(r.status_code, 403)
 
+    def converse(self, client, headers):
+        ticket = client.post("/talk/ticket", headers=headers).json()["ticket"]
+        with client.websocket_connect(f"/talk/public?ticket={ticket}", headers=headers) as ws:
+            ws.receive_json()
+            ws.send_text(json.dumps({"type": "hangup"}))
+
     def test_per_visitor_and_daily_caps(self):
         client = self.make(talk_public=True, talk_per_ip_day=2, talk_per_day=3)
-        ok = [client.post("/talk/ticket", headers=self.ORIGIN) for _ in range(2)]
-        self.assertTrue(all(r.json()["ok"] for r in ok))
-        self.assertEqual(ok[-1].json()["left_today"], 0)
+        # Tickets that are never used (a refused or abandoned connection) do not use up a try.
+        unused = [client.post("/talk/ticket", headers=self.ORIGIN) for _ in range(4)]
+        self.assertTrue(all(r.json()["ok"] for r in unused))
+        self.assertEqual(unused[-1].json()["left_today"], 1)
+        self.converse(client, self.ORIGIN)
+        self.assertEqual(client.post("/talk/ticket", headers=self.ORIGIN).json()["left_today"], 0)
+        self.converse(client, self.ORIGIN)
         third = client.post("/talk/ticket", headers=self.ORIGIN)
         self.assertEqual(third.status_code, 429)
         self.assertIn("limit of 2", third.json()["error"])
         other = {"origin": "https://somasundar.dev", "cf-connecting-ip": "198.51.100.9"}
-        self.assertTrue(client.post("/talk/ticket", headers=other).json()["ok"])  # 3rd of the day overall
+        self.converse(client, other)  # 3rd conversation of the day overall
         self.assertEqual(client.post("/talk/ticket", headers={**other, "cf-connecting-ip": "198.51.100.10"}).status_code, 429)
 
-    def test_socket_needs_valid_single_use_ticket_from_same_visitor(self):
+    def test_banked_ticket_cannot_pass_the_cap(self):
+        from starlette.websockets import WebSocketDisconnect
+        client = self.make(talk_public=True, talk_per_ip_day=1)
+        banked = client.post("/talk/ticket", headers=self.ORIGIN).json()["ticket"]
+        self.converse(client, self.ORIGIN)
+        with self.assertRaises(WebSocketDisconnect) as ctx:
+            with client.websocket_connect(f"/talk/public?ticket={banked}", headers=self.ORIGIN):
+                pass
+        self.assertEqual(ctx.exception.code, 4403)
+
+    def test_socket_needs_valid_single_use_ticket(self):
         from starlette.websockets import WebSocketDisconnect
         client = self.make(talk_public=True)
         ticket = client.post("/talk/ticket", headers=self.ORIGIN).json()["ticket"]
         for bad_url, bad_headers in [("/talk/public?ticket=nope", self.ORIGIN),
-                                     (f"/talk/public?ticket={ticket}", {**self.ORIGIN, "origin": "https://evil.example"}),
-                                     (f"/talk/public?ticket={ticket}", {**self.ORIGIN, "cf-connecting-ip": "9.9.9.9"})]:
+                                     (f"/talk/public?ticket={ticket[:-1]}{'1' if ticket[-1] == '0' else '0'}", self.ORIGIN),
+                                     (f"/talk/public?ticket={ticket}", {**self.ORIGIN, "origin": "https://evil.example"})]:
             with self.assertRaises(WebSocketDisconnect) as ctx:
                 with client.websocket_connect(bad_url, headers=bad_headers):
                     pass
             self.assertEqual(ctx.exception.code, 4403)
-        with client.websocket_connect(f"/talk/public?ticket={ticket}", headers=self.ORIGIN) as ws:
+        # A phone often opens the socket from a different address than the ticket request (2026-11-14).
+        phone = {**self.ORIGIN, "cf-connecting-ip": "2001:db8::7"}
+        with client.websocket_connect(f"/talk/public?ticket={ticket}", headers=phone) as ws:
             first = ws.receive_json()
             self.assertEqual(first["token"], profile.GREETING)
             ws.send_text(json.dumps({"type": "hangup"}))

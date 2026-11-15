@@ -106,6 +106,11 @@
   }
 
   async function start() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.AudioWorkletNode) {
+      // In-app browsers (LinkedIn, Instagram, Gmail) often block the microphone entirely.
+      setState("This browser cannot use the microphone here. Open the page in Safari or Chrome and try again.");
+      return;
+    }
     startBtn.disabled = true;
     setState("Connecting...");
     try {
@@ -113,12 +118,21 @@
       await ctx.resume();
       mic = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }, video: false });
+      // iPhone Safari can suspend the context while the microphone starts; resume it again.
+      if (ctx.state !== "running") await ctx.resume();
       await ctx.audioWorklet.addModule(WORKLET_URL);
-      worklet = new AudioWorkletNode(ctx, "talk-capture", { numberOfInputs: 1, numberOfOutputs: 0 });
+      worklet = new AudioWorkletNode(ctx, "talk-capture", { numberOfInputs: 1, numberOfOutputs: 1 });
       source = ctx.createMediaStreamSource(mic);
       source.connect(worklet);
+      // Safari only runs nodes that lead to the speakers, so route the capture node through a muted gain.
+      const mute = ctx.createGain(); mute.gain.value = 0;
+      worklet.connect(mute); mute.connect(ctx.destination);
+      // A phone call, the lock screen or switching apps interrupts audio on phones; pick it back up.
+      ctx.onstatechange = () => { if (ctx && ctx.state !== "running" && ctx.state !== "closed" && !document.hidden) ctx.resume().catch(() => {}); };
     } catch (e) {
-      setState("Microphone not available: " + (e.message || e));
+      const denied = e && (e.name === "NotAllowedError" || e.name === "SecurityError");
+      setState(denied ? "Microphone access was blocked. Allow the microphone for this site in your browser settings, then press Start."
+                      : "Microphone not available: " + (e.message || e));
       startBtn.disabled = false;
       await teardownAudio();
       return;
@@ -179,6 +193,9 @@
     current = null;
   }
 
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && ctx && ctx.state !== "running" && ctx.state !== "closed") ctx.resume().catch(() => {});
+  });
   startBtn.onclick = () => { if (ws) stop(); else start(); };
   typedForm.onsubmit = e => {
     e.preventDefault();
