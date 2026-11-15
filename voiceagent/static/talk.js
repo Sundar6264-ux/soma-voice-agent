@@ -197,6 +197,18 @@
     if (!document.hidden && ctx && ctx.state !== "running" && ctx.state !== "closed") ctx.resume().catch(() => {});
   });
   startBtn.onclick = () => { if (ws) stop(); else start(); };
+  // "Talk to my AI" in the somasundar.dev header: on this page the tap scrolls here and starts (the tap is the
+  // gesture audio needs). Arriving from another page through #talk only highlights Start, which still needs a tap.
+  document.querySelectorAll("a[data-talk-link]").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault();
+    ($("talk") || startBtn).scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!ws && !startBtn.disabled) start();
+  }));
+  if (location.hash === "#talk") {
+    startBtn.classList.add("attention");
+    startBtn.focus({ preventScroll: true });
+    setTimeout(() => startBtn.classList.remove("attention"), 5000);
+  }
   typedForm.onsubmit = e => {
     e.preventDefault();
     const text = typedText.value.trim();
