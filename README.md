@@ -280,6 +280,8 @@ review page for tuning the prompt.
 
 The portfolio server (`/home/sundar/portfolio/scripts/serve.mjs`) forwards `POST /api/talk/ticket` here and pipes the
 `/api/talk/ws` WebSocket to `/talk/public`. A ticket is issued only to the https://somasundar.dev origin, inside
-`TALK_PER_IP_DAY` (3) and `TALK_PER_DAY` (20), one conversation at a time; it is single use, valid 60 s and bound
-to the visitor (cf-connecting-ip, hashed). `TALK_PUBLIC=on` enables it. The private `/talk` page (admin login) is
+`TALK_PER_IP_DAY` (3) and `TALK_PER_DAY` (20), one conversation at a time; it is single use and valid 60 s. A
+conversation counts toward the caps (per visitor: cf-connecting-ip, hashed) when the socket is accepted, not when the
+ticket is issued. The socket does not have to come from the ticket's IP: phones often switch addresses between two
+requests (iCloud Private Relay, IPv6 then IPv4), and that check refused every phone until 2026-11-14. `TALK_PUBLIC=on` enables it. The private `/talk` page (admin login) is
 unchanged. Tests: `PublicTalkTests` in `tests/test_profile.py`.
