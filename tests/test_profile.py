@@ -22,7 +22,7 @@ from .test_media import FakeSTT, eventually, fake_tts
 
 RESUME = """# Soma Sundar Mamilla
 
-Sunnyvale, CA, USA | 555-010-0100 | owner@example.com | https://somasundar.dev
+Manchester, CT, USA | 555-010-0100 | owner@example.com | https://somasundar.dev
 
 ## Experience
 
@@ -38,7 +38,7 @@ class PromptTests(unittest.TestCase):
         self.assertNotIn("owner@example.com", text)
         self.assertIn("https://somasundar.dev", text)
         self.assertIn("matching engine", text)
-        self.assertEqual(text.splitlines()[2], "Sunnyvale, CA, USA | https://somasundar.dev")
+        self.assertEqual(text.splitlines()[2], "Manchester, CT, USA | https://somasundar.dev")
 
     def test_prompt_has_honesty_disclosure_and_no_commitments(self):
         prompt = profile.build_system_prompt(profile.clean_resume(RESUME))

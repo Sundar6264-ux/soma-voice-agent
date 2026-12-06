@@ -38,7 +38,7 @@ SEND_MAIL_SCRIPT = str(Path(__file__).resolve().parent.parent / "scripts" / "sen
 
 GREETING = ("Hi, I'm Soma's AI assistant, speaking in a voice cloned from his. I can answer questions about his "
             "experience and projects, share his resume and links, or take a message for him. What would you like to know?")
-AVAILABILITY = "Based in Sunnyvale, California. Open to relocation and able to work anywhere in the USA."
+AVAILABILITY = "Based in Manchester, Connecticut. Open to relocation and able to work anywhere in the USA."
 TROUBLE_LINE = "Sorry, I'm having trouble on my end right now. Please try again in a few minutes, or reach Soma through the contact page on his site."
 REFUSAL_LINE = "Sorry, I can't help with that. I can answer questions about Soma's experience or take a message for him."
 
