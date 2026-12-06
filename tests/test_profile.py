@@ -27,7 +27,7 @@ Sunnyvale, CA, USA | 555-010-0100 | owner@example.com | https://somasundar.dev
 ## Experience
 
 ### Systems Engineer, Tata Consultancy Services (embedded at National Stock Exchange, India)
-- Sole full-time developer on a 9-layer C matching engine handling 5-6 million transactions per day.
+- One of 10 engineers on a 9-module C matching engine handling 5-6 million transactions per day; owned 3 modules.
 """
 
 
